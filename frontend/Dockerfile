@@ -1,18 +1,23 @@
-# get base image
-FROM node:slim
+# Stage 1: Build React application
+FROM node:22-alpine AS build
 
-# select working directory
 WORKDIR /app
 
-# install dependencies
-COPY package.json ./
+COPY package*.json ./
 RUN npm install
 
-# copy source code files
 COPY . .
+RUN npm run build
 
-# expose port
-EXPOSE 5173
+# Stage 2: Serve using Nginx
+FROM nginx:alpine
 
-# commands for running
-CMD ["npm", "run", "dev", "--", "--host"]
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+COPY --from=build /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
+
+

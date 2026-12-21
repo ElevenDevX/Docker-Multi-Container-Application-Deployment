@@ -8,6 +8,10 @@ const app = express();
 app.use(cors());
 app.use(bodyParser.json());
 
+app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'ok' });
+});
+
 // Environment Variables for Database Connection
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',

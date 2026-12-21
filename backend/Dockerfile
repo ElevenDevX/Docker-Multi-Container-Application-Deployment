@@ -1,18 +1,23 @@
-# get base image
-FROM node:slim
+FROM node:22-alpine
 
-# select working directory
+ENV NODE_ENV=production
+
 WORKDIR /app
 
-# install dependencies
-RUN npm install express mysql2 cors body-parser csv-writer
+COPY package*.json ./
 
-# copy code files
+RUN npm ci --omit=dev
+
 COPY server.js .
-RUN mkdir data
 
-# expose ports
+RUN mkdir -p /app/data \
+    && chown -R node:node /app
+
+USER node
+
 EXPOSE 3000
 
-# commands for running
-CMD [ "node", "server.js" ]
+CMD ["npm", "start"]
+
+
+

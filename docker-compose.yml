@@ -1,46 +1,111 @@
+
+name: three-tier-cicd
+
 services:
+
+  # 1. MYSQL DATABASE
   my_database:
     build: ./database
-    restart: always
-    ports:
-      - "3306:3306"
-    volumes:
-      - mysql-vol:/var/lib/mysql
+    image: abhishek1881/three-tier-mysql:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+
     environment:
-      - MYSQL_ROOT_PASSWORD=root
-      - MYSQL_DATABASE=user_db
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Required}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-user_db}
+      MYSQL_USER: ${MYSQL_USER:-app_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Required}
+
+    volumes:
+      - mysql_data:/var/lib/mysql
+
     networks:
-      - my_app_network
-  
+      - database_net
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+
+  # 2. NODE.JS BACKEND
   my_backend:
-    depends_on:
-      - my_database
     build: ./backend
-    restart: always
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./downloads/:/app/data/
+    image: abhishek1881/three-tier-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+
     environment:
-      - DB_HOST=my_database
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_NAME=user_db
-    networks:
-      - my_app_network
+      DB_HOST: my_database
+      DB_PORT: 3306
+      DB_USER: ${MYSQL_USER:-app_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Required}
+      DB_NAME: ${MYSQL_DATABASE:-user_db}
 
-  my_frontend:
+    volumes:
+      - backend_exports:/app/data
+
     depends_on:
-      - my_backend
-      - my_database
-    build: ./frontend
-    ports:
-      - "5173:5173"
+      my_database:
+        condition: service_healthy
+
     networks:
-      - my_app_network
+      - frontend_net
+      - database_net
 
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+
+  # 3. REACT FRONTEND
+  my_frontend:
+    build: ./frontend
+    image: abhishek1881/three-tier-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+
+    ports:
+      - "8082:80"
+
+    depends_on:
+      my_backend:
+        condition: service_healthy
+
+    networks:
+      - frontend_net
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q --spider http://127.0.0.1/ || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+
+# PERSISTENT STORAGE
 volumes:
-  mysql-vol: {}
+  mysql_data:
+  backend_exports:
 
+
+# ISOLATED NETWORKS
 networks:
-  my_app_network: {}
+  frontend_net:
+    driver: bridge
+
+  database_net:
+    driver: bridge
+    internal: true
+
+
+
+
